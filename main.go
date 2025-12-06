@@ -3,69 +3,71 @@ package main
 import (
 	"flag"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
-
-	"triple-s/handlers" // make sure your handlers package is correct
+	"triple-s/internal/handlers"
 )
 
-const usageText = `Simple Storage Service.
+const (
+	defaultPort = "8080"
+	defaultDir  = "./data"
+)
 
-Usage:
-    triple-s [-port <N>] [-dir <S>]
-    triple-s --help
-
-Options:
-    --help     Show this screen.
-    --port N   Port number
-    --dir S    Path to the directory
-`
-
-func printUsage() {
-	fmt.Print(usageText)
+type Config struct {
+	Port string
+	Dir  string
 }
 
 func main() {
-	help := flag.Bool("help", false, "Show help")
-	port := flag.Int("port", 0, "Port number")
-	dir := flag.String("dir", "", "Path to the directory")
-
-	flag.Parse()
-
-	if *help {
-		printUsage()
+	config := parseArgs()
+	if config == nil {
 		return
 	}
 
-	if *port == 0 {
-		fmt.Println("Error: port is required.")
-		printUsage()
+	if err := os.MkdirAll(config.Dir, 0755); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: failed to create data directory: %v\n", err)
 		os.Exit(1)
 	}
 
-	if *dir == "" {
-		fmt.Println("Error: directory path is required.")
-		printUsage()
+	server := handlers.NewServer(config.Dir)
+	addr := ":" + config.Port
+
+	fmt.Printf("Starting triple-s server on port %s\n", config.Port)
+	fmt.Printf("Data directory: %s\n", config.Dir)
+
+	if err := http.ListenAndServe(addr, server); err != nil {
+		fmt.Fprintf(os.Stderr, "Error: failed to start server: %v\n", err)
 		os.Exit(1)
 	}
+}
 
-	// Ensure base directory exists
-	if _, err := os.Stat(*dir); os.IsNotExist(err) {
-		if err := os.MkdirAll(*dir, 0755); err != nil {
-			log.Fatalf("Cannot create base directory: %v", err)
-		}
+func parseArgs() *Config {
+	helpFlag := flag.Bool("help", false, "Show help")
+	portFlag := flag.String("port", defaultPort, "Port number")
+	dirFlag := flag.String("dir", defaultDir, "Path to the directory")
+
+	flag.Parse()
+
+	if *helpFlag {
+		printUsage()
+		return nil
 	}
 
-	// Register handlers BEFORE starting server
-	http.HandleFunc("/", handlers.ListBuckets)                      // List buckets
-	http.HandleFunc("/upload/", handlers.UploadObject(*dir))        // Upload objects
-	http.HandleFunc("/delete/", handlers.DeleteObjectHandler(*dir)) // Delete objects
-
-	// Start server
-	addr := fmt.Sprintf(":%d", *port)
-	fmt.Printf("Starting server on port %d\n", *port)
-	if err := http.ListenAndServe(addr, nil); err != nil {
-		log.Fatalf("Server failed: %v", err)
+	return &Config{
+		Port: *portFlag,
+		Dir:  *dirFlag,
 	}
+}
+
+func printUsage() {
+	fmt.Println("Simple Storage Service.")
+	fmt.Println()
+	fmt.Println("Usage:")
+	fmt.Println("    triple-s [-port <N>] [-dir <S>]")
+	fmt.Println("    triple-s --help")
+	fmt.Println()
+	fmt.Println("Options:")
+	fmt.Println("- --help     Show this screen.")
+	fmt.Println("- --port N   Port number")
+	fmt.Println("- --dir S    Path to the directory")
 }
